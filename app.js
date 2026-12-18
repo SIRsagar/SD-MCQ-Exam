@@ -30,6 +30,8 @@ let bank=st.get('bank',SAMPLE),cfg=st.get('cfg',{n:10,mins:15}),results=st.get('
 let S=null,tick=null,view='login',tab='results',admin=false,msg='';
 let studs=st.get('studs',[]);
 const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+let studs=st.get('studs',[]);
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const log=m=>{logs.unshift({t:new Date().toLocaleString(),m});logs=logs.slice(0,200);st.set('log',logs)};
 const hash=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
 const rng=seed=>{let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
@@ -100,6 +102,50 @@ function clearStuds(){
   window._sc=0;studs=[];st.set('studs',studs);log('All students removed');msg='Student list cleared. Login is open to any ID and email.';R();
 }
 const stat=id=>results.some(r=>r.id===id)?'Submitted':st.get('sess_'+id,null)?'In progress':'Not started';
+
+/* ---- Student registration ---- */
+function parseCSV(txt){
+  const d=txt.split('\n')[0].includes('\t')?'\t':',';const rows=[];let row=[],c='',q=false;
+  for(let i=0;i<txt.length;i++){const ch=txt[i];
+    if(q){if(ch==='"'&&txt[i+1]==='"'){c+='"';i++}else if(ch==='"')q=false;else c+=ch}
+    else if(ch==='"')q=true;
+    else if(ch===d){row.push(c);c=''}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&txt[i+1]==='\n')i++;row.push(c);c='';if(row.some(x=>x.trim()))rows.push(row);row=[]}
+    else c+=ch}
+  row.push(c);if(row.some(x=>x.trim()))rows.push(row);return rows;
+}
+function loadStudents(replace){
+  const raw=($('#sl').value||'').trim();
+  if(!raw){msg='Paste student details or choose a CSV file first.';return R()}
+  const rows=parseCSV(raw);let ix={id:0,name:1,email:2,phone:3,centre:4};
+  if(/email/i.test(rows[0].join(' '))){
+    const h=rows.shift().map(x=>x.trim().toLowerCase());
+    const f=re=>h.findIndex(x=>re.test(x));
+    ix={id:f(/id|roll|reg/),name:f(/name/),email:f(/mail/),phone:f(/phone|mobile|contact/),centre:f(/cent|venue|city/)};
+    if(ix.id<0||ix.name<0||ix.email<0){msg='The header row needs columns for ID, name and email.';return R()}
+  }
+  const map=new Map(replace?[]:studs.map(s=>[s.id,s]));let add=0,upd=0,bad=0;
+  rows.forEach(r=>{
+    const g=k=>ix[k]>=0&&r[ix[k]]!==undefined?r[ix[k]].trim():'';
+    const s={id:g('id').toUpperCase(),name:g('name'),email:g('email'),phone:g('phone'),centre:g('centre')};
+    if(!/^[A-Z0-9\-]{4,20}$/.test(s.id)||s.name.length<2||!EMAIL.test(s.email)){bad++;return}
+    map.has(s.id)?upd++:add++;map.set(s.id,s);
+  });
+  studs=[...map.values()];st.set('studs',studs);
+  log('Students '+(replace?'replaced':'added')+': '+add+' new, '+upd+' updated, '+bad+' skipped');
+  msg=add+' added, '+upd+' updated, '+bad+' skipped (each row needs a valid ID, name and email).';R();
+}
+function readFile(inp){
+  const f=inp.files[0];if(!f)return;const fr=new FileReader();
+  fr.onload=()=>{$('#sl').value=String(fr.result).replace(/^\uFEFF/,'')};fr.readAsText(f);
+}
+function sampleStuds(){$('#sl').value='id,name,email,phone,centre\nYP-1001,Aarav Sharma,aarav@example.com,9876500001,Kanpur\nYP-1002,Priya Verma,priya@example.com,9876500002,Lucknow\nYP-1003,Rohan Gupta,rohan@example.com,9876500003,Delhi\nYP-1004,Ananya Singh,ananya@example.com,9876500004,Kanpur'}
+function delStud(id){studs=studs.filter(s=>s.id!==id);st.set('studs',studs);log('Student removed: '+id);R()}
+function clearStuds(){
+  if(!window._sc){window._sc=1;msg='Press "Remove all students" again to confirm.';return R()}
+  window._sc=0;studs=[];st.set('studs',studs);log('All students removed');msg='Student list cleared. Login is open to any ID and email.';R();
+}
+const stat=id=>results.some(r=>r.id===id)?'Submitted':st.get('sess_'+id,null)?'In progress':'Not started';
 const save=()=>st.set('sess_'+S.id,S);
 function startTick(){clearInterval(tick);tick=setInterval(upd,1000);upd()}
 function left(){return S.start+cfg.mins*60000-Date.now()}
@@ -122,7 +168,7 @@ function confirm0(un){pend=!pend;if(pend){msg=(un?un+' question(s) unanswered. '
 function submit(auto){
   clearInterval(tick);
   let sc=0,att=0;S.items.forEach(x=>{if(x.a!==null){att++;if(x.opts[x.a]===bank[x.qi][2])sc++}});
-  results.push({id:S.id,name:S.name,email:S.email||'',phone:S.phone||'',centre:S.centre||'',score:sc,total:S.items.length,att,tabs:S.tabs,at:new Date().toLocaleString(),mins:Math.round((Math.min(Date.now(),S.start+cfg.mins*60000)-S.start)/6000)/10});
+  results.push({id:S.id,name:S.name,email:S.email||'',phone:S.phone||'',centre:S.centre||'',score:sc,
   st.set('res',results);st.del('sess_'+S.id);log('Candidate '+S.id+' submitted'+(auto?' (auto-submit, time up)':''));
   S=null;pend=false;msg='';view='done';R();
 }
